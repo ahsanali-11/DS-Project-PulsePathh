@@ -1,0 +1,20 @@
+# id,name,age,severity,place,status,callTime,pickupTime,deliveredTime,hospitalId
+clock,5746
+1,Ali Hassan,45,3,Saddar,DELIVERED,94,98,102,2
+2,Sara Khan,29,2,Faizabad,DELIVERED,94,105,115,3
+4,Ayesha Noor,19,1,Satellite_Town,DELIVERED,94,103,112,1
+5,Usman Tariq,52,2,Raja_Bazaar,DELIVERED,94,100,105,2
+8,Sara Khan,29,2,Faizabad,DELIVERED,145,165,175,3
+9,Bilal Ahmed,67,3,Rawat,DELIVERED,145,151,157,5
+10,Ayesha Noor,19,1,Satellite_Town,DELIVERED,145,172,181,1
+11,Usman Tariq,52,2,Raja_Bazaar,DELIVERED,145,151,156,2
+12,Zainab Malik,34,3,I8_Markaz,DELIVERED,145,148,151,3
+13,ali abdal,20,1,Airport_Rd,DELIVERED,171,183,194,3
+14,hamza,90,3,Rawat,DELIVERED,174,191,197,5
+15,Ali Hassan,45,3,Saddar,DELIVERED,203,207,211,2
+16,Sara Khan,29,2,Faizabad,DELIVERED,203,213,223,3
+17,Bilal Ahmed,67,3,Rawat,DELIVERED,203,209,215,5
+18,Ayesha Noor,19,1,Satellite_Town,DELIVERED,203,230,239,1
+19,Usman Tariq,52,2,Raja_Bazaar,DELIVERED,203,215,220,2
+20,Zainab Malik,34,3,I8_Markaz,DELIVERED,203,206,209,3
+21,abdal,15,2,Faizabad,DELIVERED,349,359,369,3

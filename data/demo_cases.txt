@@ -1,0 +1,7 @@
+# name,age,severity,place
+Ali Hassan,45,3,Saddar
+Sara Khan,29,2,Faizabad
+Bilal Ahmed,67,3,Rawat
+Ayesha Noor,19,1,Satellite_Town
+Usman Tariq,52,2,Raja_Bazaar
+Zainab Malik,34,3,I8_Markaz

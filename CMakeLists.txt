@@ -14,7 +14,15 @@ if(NOT SFML_FOUND)
         "SFML 3 was not found. Install it and ensure CMake can locate SFMLConfig.cmake.")
 endif()
 
-add_executable(pulsepath_gui main_gui.cpp)
+add_executable(pulsepath_gui
+    main_gui.cpp
+    DataStructures.h
+    Helpers.h
+    Models.h
+    Dispatcher.h
+    FileManager.h
+    ui/PulsePathApp.h
+)
 target_link_libraries(pulsepath_gui PRIVATE
     SFML::Graphics
     SFML::Window

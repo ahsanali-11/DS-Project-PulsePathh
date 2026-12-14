@@ -1,71 +1,129 @@
 #pragma once
-#include "DataStructures.h"
-#include "Helpers.h"
 
-// Models.h
-// The three "real world" objects of PulsePath: Case, Ambulance and Hospital.
+#include <string>
 
-// ---------------------------------------------------------------------
-// CASE  - one emergency / patient record
-// ---------------------------------------------------------------------
+using namespace std;
+
+const int MAX_PLACES = 50;
+
 enum CaseStatus {
-    CASE_WAITING,          // in the heap, waiting for a free ambulance
-    CASE_AMBULANCE_ON_WAY, // an ambulance is driving to the patient
-    CASE_PICKED_UP,        // patient is in the ambulance, no hospital bed yet
-    CASE_TO_HOSPITAL,      // driving to the hospital
-    CASE_DELIVERED,        // currently admitted in hospital
-    CASE_DISCHARGED,       // discharged from hospital (kept in records)
-    CASE_CANCELLED         // cancelled before admission (kept in records)
+    CASE_WAITING,
+    CASE_AMBULANCE_ON_WAY,
+    CASE_PICKED_UP,
+    CASE_TO_HOSPITAL,
+    CASE_DELIVERED,
+    CASE_DISCHARGED,
+    CASE_CANCELLED
+};
+
+enum AmbulanceState {
+    AMB_FREE,
+    AMB_TO_PATIENT,
+    AMB_TO_HOSPITAL,
+    AMB_WAITING_FOR_BED
+};
+
+enum SortMode {
+    SORT_BY_ID,
+    SORT_BY_SEVERITY,
+    SORT_BY_WAIT
 };
 
 inline string caseStatusName(int status) {
-    switch (status) {
-        case CASE_WAITING:          return "WAITING";
-        case CASE_AMBULANCE_ON_WAY: return "AMBULANCE_ON_WAY";
-        case CASE_PICKED_UP:        return "PICKED_UP";
-        case CASE_TO_HOSPITAL:      return "TO_HOSPITAL";
-        case CASE_DELIVERED:        return "DELIVERED";
-        case CASE_DISCHARGED:       return "DISCHARGED";
-        case CASE_CANCELLED:        return "CANCELLED";
-    }
-    return "UNKNOWN";
+    if (status == CASE_WAITING) return "Waiting";
+    if (status == CASE_AMBULANCE_ON_WAY) return "Ambulance on way";
+    if (status == CASE_PICKED_UP) return "Picked up";
+    if (status == CASE_TO_HOSPITAL) return "To hospital";
+    if (status == CASE_DELIVERED) return "In hospital";
+    if (status == CASE_DISCHARGED) return "Discharged";
+    if (status == CASE_CANCELLED) return "Cancelled";
+    return "Unknown";
 }
+
+inline string ambulanceStateName(int state) {
+    if (state == AMB_FREE) return "Available";
+    if (state == AMB_TO_PATIENT) return "To patient";
+    if (state == AMB_TO_HOSPITAL) return "To hospital";
+    if (state == AMB_WAITING_FOR_BED) return "Waiting for bed";
+    return "Unknown";
+}
+
+// Each case owns a short linked list of events so its history stays attached
+// to the case for as long as the record exists.
+class TimelineList {
+public:
+    struct Node {
+        string text;
+        Node* next;
+
+        Node(const string& value) : text(value), next(NULL) {}
+    };
+
+private:
+    Node* first;
+    Node* last;
+    int itemCount;
+
+public:
+    TimelineList() : first(NULL), last(NULL), itemCount(0) {}
+
+    ~TimelineList() {
+        Node* current = first;
+        while (current != NULL) {
+            Node* next = current->next;
+            delete current;
+            current = next;
+        }
+    }
+
+    void add(const string& text) {
+        Node* newNode = new Node(text);
+        if (first == NULL) {
+            first = newNode;
+            last = newNode;
+        } else {
+            last->next = newNode;
+            last = newNode;
+        }
+        itemCount++;
+    }
+
+    Node* getFirst() const { return first; }
+    int size() const { return itemCount; }
+};
 
 class Case {
 public:
     int id;
     string patientName;
     int age;
-    int severity;          // 1 (low) to 3 (high)
-    int place;             // where the patient is
+    int severity;
+    int place;
     int status;
-    int callTime;          // minute when the emergency was reported
-    int pickupTime;        // minute the ambulance reached the patient (-1 = not yet)
-    int deliveredTime;     // minute the patient reached the hospital (-1 = not yet)
-    int waitedMinutes;     // waiting time so far (final once picked up)
-    int ambulanceId;       // 0 = none
-    int hospitalId;        // 0 = none
-    LinkedList<string> timeline;   // called -> sent -> picked up -> delivered
+    int callTime;
+    int pickupTime;
+    int deliveredTime;
+    int waitedMinutes;
+    int ambulanceId;
+    int hospitalId;
+    TimelineList timeline;
 
-    Case(int caseId, const string& name, int patientAge, int caseSeverity, int patientPlace, int now)
-        : id(caseId), patientName(name), age(patientAge), severity(caseSeverity), place(patientPlace),
-          status(CASE_WAITING), callTime(now), pickupTime(-1), deliveredTime(-1),
-          waitedMinutes(0), ambulanceId(0), hospitalId(0) {}
+    Case(int caseId, const string& name, int patientAge, int caseSeverity,
+         int patientPlace, int now)
+        : id(caseId), patientName(name), age(patientAge), severity(caseSeverity),
+          place(patientPlace), status(CASE_WAITING), callTime(now), pickupTime(-1),
+          deliveredTime(-1), waitedMinutes(0), ambulanceId(0), hospitalId(0) {}
 
-    void addEvent(int time, const string& text) {
-        timeline.append("min " + to_string(time) + ": " + text);
+    void addEvent(int time, const string& message) {
+        timeline.add("Minute " + to_string(time) + ": " + message);
     }
 
-    // Minutes between the call and the ambulance arriving (-1 if not picked up yet).
     int responseTime() const {
         if (pickupTime < 0) return -1;
         return pickupTime - callTime;
     }
 };
 
-// ---------------------------------------------------------------------
-// HOSPITAL
-// ---------------------------------------------------------------------
 class Hospital {
 public:
     int id;
@@ -73,73 +131,50 @@ public:
     int totalBeds;
     int freeBeds;
 
-    Hospital(int hospitalId, int hospitalPlace, int total, int free)
-        : id(hospitalId), place(hospitalPlace), totalBeds(total), freeBeds(free) {}
+    Hospital(int hospitalId, int hospitalPlace, int beds, int availableBeds)
+        : id(hospitalId), place(hospitalPlace), totalBeds(beds), freeBeds(availableBeds) {}
 
     bool hasFreeBed() const { return freeBeds > 0; }
 };
 
-// ---------------------------------------------------------------------
-// AMBULANCE
-// ---------------------------------------------------------------------
-enum AmbulanceState {
-    AMB_FREE,
-    AMB_TO_PATIENT,
-    AMB_TO_HOSPITAL,
-    AMB_WAITING_FOR_BED   // has a patient on board but every hospital is full
-};
-
-inline string ambulanceStateName(int state) {
-    switch (state) {
-        case AMB_FREE:            return "FREE";
-        case AMB_TO_PATIENT:      return "TO_PATIENT";
-        case AMB_TO_HOSPITAL:     return "TO_HOSPITAL";
-        case AMB_WAITING_FOR_BED: return "WAITING_FOR_BED";
-    }
-    return "UNKNOWN";
-}
-
 class Ambulance {
 public:
     int id;
-    int stationPlace;      // home station (saved in ambulances.csv)
-    int currentPlace;      // the place it is at, or has just left
+    int stationPlace;
+    int currentPlace;
     int state;
-    int caseId;            // case it is serving (0 = none)
-
-    // The route it is driving: path[0..pathLength-1] are place numbers.
+    int caseId;
     int path[MAX_PLACES];
     int pathLength;
-    int pathIndex;         // which place of the path we are at
-    int minutesLeft;       // minutes until the next place
-    int segmentTime;       // total minutes of the current road
+    int pathIndex;
+    int minutesLeft;
+    int segmentTime;
 
     Ambulance(int ambulanceId, int station)
         : id(ambulanceId), stationPlace(station), currentPlace(station), state(AMB_FREE),
           caseId(0), pathLength(0), pathIndex(0), minutesLeft(0), segmentTime(0) {}
 
     void startTrip(const int* newPath, int length, int firstRoadMinutes) {
+        if (length <= 0 || length > MAX_PLACES) return;
         for (int i = 0; i < length; i++) path[i] = newPath[i];
         pathLength = length;
         pathIndex = 0;
         currentPlace = path[0];
-        minutesLeft = (length > 1) ? firstRoadMinutes : 0;
+        minutesLeft = length > 1 ? firstRoadMinutes : 0;
         segmentTime = minutesLeft;
     }
 
     bool isMoving() const {
-        return (state == AMB_TO_PATIENT || state == AMB_TO_HOSPITAL) && pathIndex < pathLength - 1;
+        return (state == AMB_TO_PATIENT || state == AMB_TO_HOSPITAL)
+            && pathLength > 1 && pathIndex < pathLength - 1;
     }
 
-    // How far along the current road (0.0 to 1.0). The GUI uses this to
-    // draw the ambulance smoothly. tickFraction is the part of the current
-    // minute that has already passed.
     float progressOnRoad(float tickFraction) const {
         if (segmentTime <= 0) return 0.0f;
-        float done = (float)(segmentTime - minutesLeft) + tickFraction;
-        float fraction = done / (float)segmentTime;
-        if (fraction < 0.0f) fraction = 0.0f;
-        if (fraction > 1.0f) fraction = 1.0f;
-        return fraction;
+        float elapsed = (float)(segmentTime - minutesLeft) + tickFraction;
+        float progress = elapsed / (float)segmentTime;
+        if (progress < 0.0f) progress = 0.0f;
+        if (progress > 1.0f) progress = 1.0f;
+        return progress;
     }
 };

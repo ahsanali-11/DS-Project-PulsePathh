@@ -3,10 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
-#include <optional>
 #include <string>
 #include "../FileManager.h"
-#include "../Helpers.h"
 
 using namespace std;
 
@@ -61,7 +59,7 @@ private:
 
 public:
     Button(const string& text, float x, float y, float w, float h, const sf::Font& font, unsigned int fontSize = 14)
-        : label(font, "", fontSize),
+        : label("", font, fontSize),
           position(x, y), size(w, h),
           baseColor(50, 90, 150), hoverColor(75, 125, 200), borderColor(130, 170, 220), hovered(false) {
         setRoundedRectangle(box, position, size, 9.0f);
@@ -87,8 +85,8 @@ public:
     void setText(const string& text) {
         label.setString(text);
         sf::FloatRect bounds = label.getLocalBounds();
-        label.setPosition({position.x + (size.x - bounds.size.x) / 2 - bounds.position.x,
-                           position.y + (size.y - bounds.size.y) / 2 - bounds.position.y});
+        label.setPosition({position.x + (size.x - bounds.width) / 2 - bounds.left,
+                           position.y + (size.y - bounds.height) / 2 - bounds.top});
     }
 
     bool contains(float x, float y) const { return box.getGlobalBounds().contains({x, y}); }
@@ -110,7 +108,7 @@ private:
     sf::RenderWindow window;
     sf::View view;
     sf::Font font;
-    Dispatcher* engine;
+    PulsePathSystem* engine;
     FileManager files;
     Button* buttons[BUTTON_COUNT];
     Button* enterButton;
@@ -168,10 +166,21 @@ private:
         return "Low";
     }
 
+    static bool textToInt(const string& text, int& value) {
+        if (text.empty()) return false;
+        int result = 0;
+        for (int i = 0; i < (int)text.size(); i++) {
+            if (text[i] < '0' || text[i] > '9') return false;
+            result = result * 10 + text[i] - '0';
+        }
+        value = result;
+        return true;
+    }
+
     static sf::VideoMode chooseInitialVideoMode() {
         sf::VideoMode desktop = sf::VideoMode::getDesktopMode();
-        unsigned int maxW = (desktop.size.x * 92) / 100;
-        unsigned int maxH = (desktop.size.y * 88) / 100;
+        unsigned int maxW = (desktop.width * 92) / 100;
+        unsigned int maxH = (desktop.height * 88) / 100;
         unsigned int w = (unsigned int)WINDOW_W;
         unsigned int h = (unsigned int)WINDOW_H;
         if (w > maxW || h > maxH) {
@@ -181,7 +190,7 @@ private:
             w = (unsigned int)((float)WINDOW_W * s);
             h = (unsigned int)((float)WINDOW_H * s);
         }
-        return sf::VideoMode({w, h});
+        return sf::VideoMode(w, h);
     }
 
     void updateView(unsigned int winW, unsigned int winH) {
@@ -204,7 +213,7 @@ private:
 
     // ---------- small drawing helpers ----------
     void drawText(const string& text, float x, float y, unsigned int size, sf::Color color) {
-        sf::Text t(font, text, size);
+        sf::Text t(text, font, size);
         t.setFillColor(color);
         t.setPosition({x, y});
         window.draw(t);
@@ -252,8 +261,9 @@ private:
             {752.0f, 305.0f}, {865.0f, 270.0f}, {995.0f, 315.0f}, {810.0f, 405.0f}, {946.0f, 425.0f}, {1055.0f, 385.0f}
         };
         const int roads[][2] = { {0, 1}, {1, 2}, {0, 3}, {1, 3}, {1, 4}, {2, 4}, {2, 5}, {3, 4}, {4, 5} };
-        for (const auto& road : roads)
-            drawThickLine(points[road[0]], points[road[1]], 3.0f, sf::Color(52, 74, 91));
+        for (int i = 0; i < 9; i++)
+            drawThickLine(points[roads[i][0]], points[roads[i][1]],
+                          3.0f, sf::Color(52, 74, 91));
         drawThickLine(points[0], points[1], 4.0f, sf::Color(51, 190, 166));
         drawThickLine(points[1], points[4], 4.0f, sf::Color(76, 158, 224));
 
@@ -290,7 +300,7 @@ private:
         sf::RectangleShape seg(sf::Vector2f(len, thickness));
         seg.setOrigin({0.0f, thickness * 0.5f});
         seg.setPosition(a);
-        seg.setRotation(sf::radians(atan2(dy, dx)));
+        seg.setRotation(atan2(dy, dx) * 180.0f / 3.14159265f);
         seg.setFillColor(color);
         window.draw(seg);
     }
@@ -395,7 +405,9 @@ private:
         window.draw(cv);
 
         // Wheels
-        for (float wx : {-7.0f, 7.0f}) {
+        const float wheelOffsets[2] = { -7.0f, 7.0f };
+        for (int i = 0; i < 2; i++) {
+            float wx = wheelOffsets[i];
             sf::CircleShape wheel(2.4f);
             wheel.setOrigin({2.4f, 2.4f});
             wheel.setPosition({pos.x + wx, pos.y + 6.5f});
@@ -697,13 +709,13 @@ private:
             // Inline remove & free-bed button
             sf::FloatRect rmRect = caseRemoveRect(row);
             bool rmHover = (row == hoveredRemoveRow);
-            sf::RectangleShape rmBtn(rmRect.size);
-            rmBtn.setPosition(rmRect.position);
+            sf::RectangleShape rmBtn(sf::Vector2f(rmRect.width, rmRect.height));
+            rmBtn.setPosition(rmRect.left, rmRect.top);
             rmBtn.setFillColor(rmHover ? sf::Color(200, 55, 65) : sf::Color(95, 42, 48));
             rmBtn.setOutlineThickness(1.0f);
             rmBtn.setOutlineColor(rmHover ? sf::Color::White : sf::Color(175, 85, 95));
             window.draw(rmBtn);
-            drawText("X", rmRect.position.x + 8.0f, rmRect.position.y + 1.0f, 11, sf::Color::White);
+            drawText("X", rmRect.left + 8.0f, rmRect.top + 1.0f, 11, sf::Color::White);
         }
         if (n == 0) {
             drawText("No active cases. Click '+ Add' or 'Demo'.", PANEL_X + 8.0f, (float)CASE_ROW_Y + 8.0f, 12, grey);
@@ -781,10 +793,10 @@ private:
 
     // ---------- modal form & records geometry & drawing ----------
     static const int RECORDS_ROWS = 14;
-    sf::FloatRect recordsCloseRect() const { return sf::FloatRect({940.0f, 92.0f}, {95.0f, 30.0f}); }
+    sf::FloatRect recordsCloseRect() const { return sf::FloatRect(940.0f, 92.0f, 95.0f, 30.0f); }
     sf::FloatRect recordsDischargeRect(int row) const {
         float y = 180.0f + (float)row * 30.0f;
-        return sf::FloatRect({930.0f, y + 3.0f}, {95.0f, 22.0f});
+        return sf::FloatRect(930.0f, y + 3.0f, 95.0f, 22.0f);
     }
 
     void drawRecordsModal() {
@@ -890,36 +902,36 @@ private:
 
     float formTopY() const { return 145.0f; }
     float formBoxHeight() const { return 295.0f; }
-    sf::FloatRect formPlacePrevRect() const { return sf::FloatRect({470.0f, formTopY() + 45.0f}, {28.0f, 26.0f}); }
-    sf::FloatRect formPlaceNextRect() const { return sf::FloatRect({692.0f, formTopY() + 45.0f}, {28.0f, 26.0f}); }
+    sf::FloatRect formPlacePrevRect() const { return sf::FloatRect(470.0f, formTopY() + 45.0f, 28.0f, 26.0f); }
+    sf::FloatRect formPlaceNextRect() const { return sf::FloatRect(692.0f, formTopY() + 45.0f, 28.0f, 26.0f); }
     sf::FloatRect formFieldRect(int i) const {
-        return sf::FloatRect({470.0f, formTopY() + 85.0f + (float)i * 40.0f}, {250.0f, 26.0f});
+        return sf::FloatRect(470.0f, formTopY() + 85.0f + (float)i * 40.0f, 250.0f, 26.0f);
     }
     float formSeverityY() const { return formTopY() + 168.0f; }
     sf::FloatRect formSeverityRect(int idx) const {
-        return sf::FloatRect({470.0f + (float)idx * 64.0f, formSeverityY()}, {58.0f, 26.0f});
+        return sf::FloatRect(470.0f + (float)idx * 64.0f, formSeverityY(), 58.0f, 26.0f);
     }
     sf::FloatRect formSubmitRect() const {
-        return sf::FloatRect({470.0f, formTopY() + formBoxHeight() - 48.0f}, {135.0f, 32.0f});
+        return sf::FloatRect(470.0f, formTopY() + formBoxHeight() - 48.0f, 135.0f, 32.0f);
     }
     sf::FloatRect formCancelRect() const {
-        return sf::FloatRect({615.0f, formTopY() + formBoxHeight() - 48.0f}, {105.0f, 32.0f});
+        return sf::FloatRect(615.0f, formTopY() + formBoxHeight() - 48.0f, 105.0f, 32.0f);
     }
 
     void drawModalButton(const sf::FloatRect& r, const string& text, sf::Color fill, sf::Color border) {
         bool hov = r.contains(mousePos);
-        sf::RectangleShape b(r.size);
-        b.setPosition(r.position);
+        sf::RectangleShape b(sf::Vector2f(r.width, r.height));
+        b.setPosition(r.left, r.top);
         b.setFillColor(fill);
         b.setOutlineThickness(hov ? 2.0f : 1.0f);
         b.setOutlineColor(hov ? sf::Color::White : border);
         window.draw(b);
 
-        sf::Text t(font, text, 13);
+        sf::Text t(text, font, 13);
         t.setFillColor(sf::Color::White);
         sf::FloatRect tb = t.getLocalBounds();
-        t.setPosition({r.position.x + (r.size.x - tb.size.x) * 0.5f - tb.position.x,
-                       r.position.y + (r.size.y - tb.size.y) * 0.5f - tb.position.y});
+        t.setPosition({r.left + (r.width - tb.width) * 0.5f - tb.left,
+                       r.top + (r.height - tb.height) * 0.5f - tb.top});
         window.draw(t);
     }
 
@@ -959,14 +971,14 @@ private:
         // Input fields
         for (int i = 0; i < formFieldCount; i++) {
             sf::FloatRect r = formFieldRect(i);
-            drawText(formLabels[i], 312.0f, r.position.y + 4.0f, 14, sf::Color(175, 188, 210));
-            sf::RectangleShape field(r.size);
-            field.setPosition(r.position);
+            drawText(formLabels[i], 312.0f, r.top + 4.0f, 14, sf::Color(175, 188, 210));
+            sf::RectangleShape field(sf::Vector2f(r.width, r.height));
+            field.setPosition(r.left, r.top);
             field.setFillColor(sf::Color(20, 24, 34));
             field.setOutlineThickness(i == activeField ? 2.0f : 1.0f);
             field.setOutlineColor(i == activeField ? sf::Color(80, 220, 120) : sf::Color(90, 100, 120));
             window.draw(field);
-            drawText(formValues[i] + (i == activeField ? "_" : ""), r.position.x + 8.0f, r.position.y + 4.0f, 14, sf::Color::White);
+            drawText(formValues[i] + (i == activeField ? "_" : ""), r.left + 8.0f, r.top + 4.0f, 14, sf::Color::White);
         }
 
         // Severity selector buttons
@@ -1025,7 +1037,7 @@ private:
 
         int severity = (formSeverity == 0) ? determineSeverity(age) : formSeverity;
         int newId = 0;
-        bool ok = engine->addEmergency(formValues[0], age, severity, formPlace, error, true, &newId);
+        bool ok = engine->addEmergency(formValues[0], age, severity, formPlace, newId, error);
         if (ok) {
             selectedPlace = formPlace;
             selectedCase = newId;
@@ -1163,7 +1175,6 @@ private:
         } else if (id == BTN_ADD) {
             openAddForm();
         } else if (id == BTN_DEMO) {
-            files.clearMessages();
             int beforeCount = engine->getCaseCount();
             int added = files.loadDemoCases(*engine);
             if (added > 0) {
@@ -1239,7 +1250,7 @@ private:
 public:
     PulsePathApp()
         : window(chooseInitialVideoMode(), "PulsePath - Emergency Dispatch"),
-          engine(new Dispatcher()), files("data/"), enterButton(nullptr), exitButton(nullptr),
+          engine(new PulsePathSystem()), files("data/"), enterButton(nullptr), exitButton(nullptr),
           running(false), speedIndex(0),
           selectedPlace(-1), hoveredPlace(-1), selectedCase(0), hoveredCaseRow(-1),
           hoveredRemoveRow(-1), caseScroll(0), recordsScroll(0), mode(MODE_HOME), formFieldCount(0),
@@ -1262,7 +1273,7 @@ public:
             "/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"
         };
         bool fontLoaded = false;
-        for (int i = 0; i < 5 && !fontLoaded; i++) fontLoaded = font.openFromFile(fontPaths[i]);
+        for (int i = 0; i < 5 && !fontLoaded; i++) fontLoaded = font.loadFromFile(fontPaths[i]);
         if (!fontLoaded) {
             cout << "No font found. Copy any .ttf file to data/font.ttf\n";
             return false;
@@ -1289,33 +1300,37 @@ public:
 
     void run() {
         while (window.isOpen()) {
-            while (const optional<sf::Event> event = window.pollEvent()) {
-                if (event->is<sf::Event::Closed>()) {
+            sf::Event event;
+            while (window.pollEvent(event)) {
+                if (event.type == sf::Event::Closed) {
                     autoSave();
                     window.close();
-                } else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
-                    updateView(resized->size.x, resized->size.y);
-                } else if (const auto* moved = event->getIf<sf::Event::MouseMoved>()) {
-                    sf::Vector2f worldPos = window.mapPixelToCoords(moved->position);
+                } else if (event.type == sf::Event::Resized) {
+                    updateView(event.size.width, event.size.height);
+                } else if (event.type == sf::Event::MouseMoved) {
+                    sf::Vector2f worldPos = window.mapPixelToCoords(
+                        sf::Vector2i(event.mouseMove.x, event.mouseMove.y));
                     updateHover(worldPos.x, worldPos.y);
-                } else if (const auto* click = event->getIf<sf::Event::MouseButtonPressed>()) {
-                    if (click->button == sf::Mouse::Button::Left) {
-                        sf::Vector2f worldPos = window.mapPixelToCoords(click->position);
+                } else if (event.type == sf::Event::MouseButtonPressed) {
+                    if (event.mouseButton.button == sf::Mouse::Left) {
+                        sf::Vector2f worldPos = window.mapPixelToCoords(
+                            sf::Vector2i(event.mouseButton.x, event.mouseButton.y));
                         if (mode == MODE_HOME) handleHomeClick(worldPos.x, worldPos.y);
                         else if (mode == MODE_BROWSE) handleClick(worldPos.x, worldPos.y);
                         else handleFormClick(worldPos.x, worldPos.y);
                     }
-                } else if (const auto* typed = event->getIf<sf::Event::TextEntered>()) {
-                    if (mode == MODE_ADD_FORM || mode == MODE_RECORDS) handleTyping(typed->unicode);
-                } else if (const auto* wheel = event->getIf<sf::Event::MouseWheelScrolled>()) {
+                } else if (event.type == sf::Event::TextEntered) {
+                    if (mode == MODE_ADD_FORM || mode == MODE_RECORDS)
+                        handleTyping(event.text.unicode);
+                } else if (event.type == sf::Event::MouseWheelScrolled) {
                     if (mode == MODE_BROWSE) {
-                        caseScroll -= (int)wheel->delta;
+                        caseScroll -= (int)event.mouseWheelScroll.delta;
                         Case* active[MAX_CASES];
                         int total = engine->getActiveCases(active, SORT_BY_SEVERITY);
                         if (caseScroll > total - CASE_ROWS) caseScroll = total - CASE_ROWS;
                         if (caseScroll < 0) caseScroll = 0;
                     } else if (mode == MODE_RECORDS) {
-                        recordsScroll -= (int)wheel->delta;
+                        recordsScroll -= (int)event.mouseWheelScroll.delta;
                         int total = engine->getCaseCount();
                         if (recordsScroll > total - RECORDS_ROWS) recordsScroll = total - RECORDS_ROWS;
                         if (recordsScroll < 0) recordsScroll = 0;

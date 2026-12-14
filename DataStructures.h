@@ -1,635 +1,692 @@
-// DataStructures.h
-// All six data structures of PulsePath, written by hand (no STL containers):
-//   1. LinkedList   2. Queue   3. Heap   4. HashTable   5. AVLTree   6. Graph
-// plus a merge sort for the "sort cases" feature.
 #pragma once
-#include <string>
-#include <algorithm>   // only for std::max / std::swap
-using namespace std;
 
-// =====================================================================
-// 1. LINKED LIST  - used for each case's timeline and for hash buckets
-// =====================================================================
-template <typename T>
-class LinkedList {
-public:
+#include "Models.h"
+
+const int MAX_CASES = 1000;
+const int MAX_AMBULANCES = 50;
+const int MAX_HOSPITALS = 20;
+const int HASH_BUCKET_COUNT = 101;
+const int INFINITE_TIME = 1000000000;
+
+// FIFO queue: new calls wait here until the dispatch system checks them.
+class CaseQueue {
+private:
     struct Node {
-        T data;
+        Case* value;
         Node* next;
-        Node(const T& value) : data(value), next(nullptr) {}
+
+        Node(Case* caseRecord) : value(caseRecord), next(NULL) {}
     };
 
-private:
-    Node* head;
-    Node* tail;
-    int count;
+    Node* front;
+    Node* back;
+    int itemCount;
 
 public:
-    LinkedList() : head(nullptr), tail(nullptr), count(0) {}
-    ~LinkedList() { clear(); }
+    CaseQueue() : front(NULL), back(NULL), itemCount(0) {}
 
-    // A list owns its nodes, so copying is not allowed.
-    LinkedList(const LinkedList&) = delete;
-    LinkedList& operator=(const LinkedList&) = delete;
+    ~CaseQueue() {
+        Case* unused;
+        while (removeFront(unused)) {}
+    }
 
-    // Add at the end - O(1) because we keep a tail pointer.
-    void append(const T& value) {
-        Node* node = new Node(value);
-        if (tail == nullptr) {
-            head = tail = node;
+    void addBack(Case* caseRecord) {
+        Node* newNode = new Node(caseRecord);
+        if (back == NULL) {
+            front = newNode;
+            back = newNode;
         } else {
-            tail->next = node;
-            tail = node;
+            back->next = newNode;
+            back = newNode;
         }
-        count++;
+        itemCount++;
     }
 
-    // Remove one specific node (found earlier by walking the list).
-    bool removeNode(Node* target) {
-        Node* previous = nullptr;
-        Node* current = head;
-        while (current != nullptr && current != target) {
-            previous = current;
-            current = current->next;
-        }
-        if (current == nullptr) return false;
-
-        if (previous == nullptr) head = current->next;
-        else previous->next = current->next;
-        if (current == tail) tail = previous;
-
-        delete current;
-        count--;
+    bool removeFront(Case*& caseRecord) {
+        if (front == NULL) return false;
+        Node* oldFront = front;
+        caseRecord = oldFront->value;
+        front = front->next;
+        if (front == NULL) back = NULL;
+        delete oldFront;
+        itemCount--;
         return true;
     }
 
-    void clear() {
-        while (head != nullptr) {
-            Node* next = head->next;
-            delete head;
-            head = next;
-        }
-        tail = nullptr;
-        count = 0;
-    }
-
-    Node* getHead() const { return head; }
-    int size() const { return count; }
-    bool isEmpty() const { return count == 0; }
+    bool isEmpty() const { return itemCount == 0; }
+    int size() const { return itemCount; }
 };
 
-// =====================================================================
-// 2. QUEUE  - first come, first served (incoming emergency calls)
-// =====================================================================
-template <typename T>
-class Queue {
+// Max-heap: the most severe case is at position zero.
+class CasePriorityHeap {
 private:
-    struct Node {
-        T data;
-        Node* next;
-        Node(const T& value) : data(value), next(nullptr) {}
-    };
-
-    Node* frontNode;
-    Node* backNode;
-    int count;
-
-public:
-    Queue() : frontNode(nullptr), backNode(nullptr), count(0) {}
-    ~Queue() {
-        T unused;
-        while (dequeue(unused)) {}
-    }
-    Queue(const Queue&) = delete;
-    Queue& operator=(const Queue&) = delete;
-
-    void enqueue(const T& value) {
-        Node* node = new Node(value);
-        if (backNode == nullptr) frontNode = backNode = node;
-        else {
-            backNode->next = node;
-            backNode = node;
-        }
-        count++;
-    }
-
-    // Takes the oldest item. Returns false when the queue is empty.
-    bool dequeue(T& result) {
-        if (frontNode == nullptr) return false;
-        Node* old = frontNode;
-        result = old->data;
-        frontNode = old->next;
-        if (frontNode == nullptr) backNode = nullptr;
-        delete old;
-        count--;
-        return true;
-    }
-
-    bool isEmpty() const { return count == 0; }
-    int size() const { return count; }
-};
-
-// =====================================================================
-// 3. HEAP  - one class for both uses:
-//    * max-heap of waiting cases (most severe first)
-//    * min-heap inside Dijkstra's algorithm
-//    The only difference is the comparison function we pass in.
-//    comesBefore(a, b) must return true if a should leave the heap before b.
-// =====================================================================
-template <typename T>
-class Heap {
-public:
-    typedef bool (*Compare)(const T&, const T&);
-
-private:
-    T* items;          // dynamic array that stores the tree level by level
-    int count;
+    Case** items;
+    int itemCount;
     int capacity;
-    Compare comesBefore;
+
+    bool hasHigherPriority(Case* first, Case* second) const {
+        if (first->severity != second->severity)
+            return first->severity > second->severity;
+        if (first->callTime != second->callTime)
+            return first->callTime < second->callTime;
+        return first->id < second->id;
+    }
 
     void grow() {
-        capacity *= 2;
-        T* bigger = new T[capacity];
-        for (int i = 0; i < count; i++) bigger[i] = items[i];
+        int newCapacity = capacity * 2;
+        Case** newItems = new Case*[newCapacity];
+        for (int i = 0; i < itemCount; i++) newItems[i] = items[i];
         delete[] items;
-        items = bigger;
+        items = newItems;
+        capacity = newCapacity;
     }
 
-    // Move an item up until its parent comes before it.
-    void moveUp(int i) {
-        while (i > 0) {
-            int parent = (i - 1) / 2;
-            if (comesBefore(items[i], items[parent])) {
-                swap(items[i], items[parent]);
-                i = parent;
-            } else break;
+    void moveUp(int index) {
+        while (index > 0) {
+            int parent = (index - 1) / 2;
+            if (!hasHigherPriority(items[index], items[parent])) break;
+            Case* temporary = items[index];
+            items[index] = items[parent];
+            items[parent] = temporary;
+            index = parent;
         }
     }
 
-    // Move an item down until both children come after it.
-    void moveDown(int i) {
+    void moveDown(int index) {
         while (true) {
-            int left = 2 * i + 1;
-            int right = 2 * i + 2;
-            int best = i;
-            if (left < count && comesBefore(items[left], items[best])) best = left;
-            if (right < count && comesBefore(items[right], items[best])) best = right;
-            if (best == i) break;
-            swap(items[i], items[best]);
-            i = best;
+            int leftChild = index * 2 + 1;
+            int rightChild = index * 2 + 2;
+            int highest = index;
+            if (leftChild < itemCount &&
+                hasHigherPriority(items[leftChild], items[highest]))
+                highest = leftChild;
+            if (rightChild < itemCount &&
+                hasHigherPriority(items[rightChild], items[highest]))
+                highest = rightChild;
+            if (highest == index) break;
+
+            Case* temporary = items[index];
+            items[index] = items[highest];
+            items[highest] = temporary;
+            index = highest;
         }
+    }
+
+    void removeAt(int index) {
+        itemCount--;
+        if (index == itemCount) return;
+        items[index] = items[itemCount];
+        moveUp(index);
+        moveDown(index);
     }
 
 public:
-    Heap(Compare compareFunction, int startCapacity = 16)
-        : items(new T[startCapacity]), count(0), capacity(startCapacity), comesBefore(compareFunction) {}
-    ~Heap() { delete[] items; }
-    Heap(const Heap&) = delete;
-    Heap& operator=(const Heap&) = delete;
+    CasePriorityHeap() : items(new Case*[16]), itemCount(0), capacity(16) {}
+    ~CasePriorityHeap() { delete[] items; }
 
-    void push(const T& value) {            // O(log n)
-        if (count == capacity) grow();
-        items[count] = value;
-        moveUp(count);
-        count++;
+    void add(Case* caseRecord) {
+        if (itemCount == capacity) grow();
+        items[itemCount] = caseRecord;
+        moveUp(itemCount);
+        itemCount++;
     }
 
-    bool peek(T& result) const {           // O(1)
-        if (count == 0) return false;
-        result = items[0];
+    bool peek(Case*& caseRecord) const {
+        if (itemCount == 0) return false;
+        caseRecord = items[0];
         return true;
     }
 
-    bool pop(T& result) {                  // O(log n)
-        if (count == 0) return false;
-        result = items[0];
-        count--;
-        if (count > 0) {
-            items[0] = items[count];
-            moveDown(0);
-        }
+    bool removeTop(Case*& caseRecord) {
+        if (itemCount == 0) return false;
+        caseRecord = items[0];
+        removeAt(0);
         return true;
     }
 
-    // Used to cancel or change a waiting case: delete the item at position i.
-    bool removeAt(int i) {
-        if (i < 0 || i >= count) return false;
-        count--;
-        if (i < count) {
-            items[i] = items[count];
-            moveUp(i);
-            moveDown(i);
-        }
-        return true;
-    }
-
-    T& at(int i) { return items[i]; }
-    int size() const { return count; }
-    bool isEmpty() const { return count == 0; }
-};
-
-// =====================================================================
-// 4. HASH TABLE  - find a case / ambulance / hospital by its ID in O(1)
-//    Collisions are handled by chaining: every bucket is a LinkedList.
-//    The table owns the objects it stores and deletes them at the end.
-// =====================================================================
-template <typename V>
-class HashTable {
-private:
-    struct Entry {
-        int key;
-        V* value;
-        Entry() : key(0), value(nullptr) {}
-    };
-
-    LinkedList<Entry>* buckets;
-    int bucketCount;
-    int count;
-
-    int bucketOf(int key) const {
-        int index = key % bucketCount;
-        if (index < 0) index += bucketCount;
-        return index;
-    }
-
-public:
-    HashTable(int numberOfBuckets = 101)
-        : buckets(new LinkedList<Entry>[numberOfBuckets]), bucketCount(numberOfBuckets), count(0) {}
-
-    ~HashTable() {
-        for (int b = 0; b < bucketCount; b++) {
-            for (auto* node = buckets[b].getHead(); node != nullptr; node = node->next)
-                delete node->data.value;
-        }
-        delete[] buckets;
-    }
-    HashTable(const HashTable&) = delete;
-    HashTable& operator=(const HashTable&) = delete;
-
-    // Returns false (and stores nothing) if the key already exists.
-    bool insert(int key, V* value) {
-        if (find(key) != nullptr) return false;
-        Entry entry;
-        entry.key = key;
-        entry.value = value;
-        buckets[bucketOf(key)].append(entry);
-        count++;
-        return true;
-    }
-
-    // Returns nullptr if the key is not in the table.
-    V* find(int key) const {
-        for (auto* node = buckets[bucketOf(key)].getHead(); node != nullptr; node = node->next) {
-            if (node->data.key == key) return node->data.value;
-        }
-        return nullptr;
-    }
-
-    bool remove(int key) {
-        LinkedList<Entry>& bucket = buckets[bucketOf(key)];
-        for (auto* node = bucket.getHead(); node != nullptr; node = node->next) {
-            if (node->data.key == key) {
-                delete node->data.value;
-                bucket.removeNode(node);
-                count--;
+    bool removeCase(int caseId) {
+        for (int i = 0; i < itemCount; i++) {
+            if (items[i]->id == caseId) {
+                removeAt(i);
                 return true;
             }
         }
         return false;
     }
 
-    // Copies every stored pointer into 'out' (room for maxCount) and returns how many.
-    int getAll(V** out, int maxCount) const {
-        int n = 0;
-        for (int b = 0; b < bucketCount; b++) {
-            for (auto* node = buckets[b].getHead(); node != nullptr && n < maxCount; node = node->next)
-                out[n++] = node->data.value;
-        }
-        return n;
-    }
-
-    int size() const { return count; }
+    bool isEmpty() const { return itemCount == 0; }
+    int size() const { return itemCount; }
 };
 
-// =====================================================================
-// 5. AVL TREE  - the pool of FREE ambulances (stores ambulance IDs)
-//    A self-balancing binary search tree: insert, remove and search are
-//    always O(log n). An in-order walk lists the IDs from small to large.
-// =====================================================================
-class AVLTree {
+// Case ID hash table. Each bucket is a linked chain for collisions.
+class CaseHashTable {
 private:
     struct Node {
-        int key;
-        int height;
-        Node* left;
-        Node* right;
-        Node(int k) : key(k), height(1), left(nullptr), right(nullptr) {}
+        int id;
+        Case* value;
+        Node* next;
+
+        Node(int key, Case* record, Node* following)
+            : id(key), value(record), next(following) {}
     };
 
-    Node* root;
-    int count;
+    Node* buckets[HASH_BUCKET_COUNT];
+    int itemCount;
 
-    static int heightOf(Node* n) { return n ? n->height : 0; }
-    static void updateHeight(Node* n) { n->height = 1 + max(heightOf(n->left), heightOf(n->right)); }
-    static int balanceOf(Node* n) { return heightOf(n->left) - heightOf(n->right); }
-
-    static Node* rotateRight(Node* y) {
-        Node* x = y->left;
-        y->left = x->right;
-        x->right = y;
-        updateHeight(y);
-        updateHeight(x);
-        return x;
-    }
-
-    static Node* rotateLeft(Node* x) {
-        Node* y = x->right;
-        x->right = y->left;
-        y->left = x;
-        updateHeight(x);
-        updateHeight(y);
-        return y;
-    }
-
-    // Fixes the tree at node n if it became lopsided.
-    static Node* rebalance(Node* n) {
-        updateHeight(n);
-        int balance = balanceOf(n);
-        if (balance > 1) {                                   // left side too tall
-            if (balanceOf(n->left) < 0) n->left = rotateLeft(n->left);
-            return rotateRight(n);
-        }
-        if (balance < -1) {                                  // right side too tall
-            if (balanceOf(n->right) > 0) n->right = rotateRight(n->right);
-            return rotateLeft(n);
-        }
-        return n;
-    }
-
-    Node* insertNode(Node* n, int key, bool& added) {
-        if (n == nullptr) {
-            added = true;
-            return new Node(key);
-        }
-        if (key < n->key) n->left = insertNode(n->left, key, added);
-        else if (key > n->key) n->right = insertNode(n->right, key, added);
-        else return n;                                       // already there
-        return rebalance(n);
-    }
-
-    Node* removeNode(Node* n, int key, bool& removed) {
-        if (n == nullptr) return nullptr;
-        if (key < n->key) n->left = removeNode(n->left, key, removed);
-        else if (key > n->key) n->right = removeNode(n->right, key, removed);
-        else {
-            removed = true;
-            if (n->left == nullptr || n->right == nullptr) { // zero or one child
-                Node* child = n->left ? n->left : n->right;
-                delete n;
-                return child;
-            }
-            Node* next = n->right;                           // two children: use the
-            while (next->left) next = next->left;            // smallest key on the right
-            n->key = next->key;
-            bool ignore = false;
-            n->right = removeNode(n->right, next->key, ignore);
-        }
-        return rebalance(n);
-    }
-
-    void destroy(Node* n) {
-        if (n == nullptr) return;
-        destroy(n->left);
-        destroy(n->right);
-        delete n;
-    }
-
-    void walkInOrder(Node* n, int* out, int& position) const {
-        if (n == nullptr) return;
-        walkInOrder(n->left, out, position);
-        out[position++] = n->key;
-        walkInOrder(n->right, out, position);
+    int bucketFor(int id) const {
+        int bucket = id % HASH_BUCKET_COUNT;
+        if (bucket < 0) bucket += HASH_BUCKET_COUNT;
+        return bucket;
     }
 
 public:
-    AVLTree() : root(nullptr), count(0) {}
-    ~AVLTree() { destroy(root); }
-    AVLTree(const AVLTree&) = delete;
-    AVLTree& operator=(const AVLTree&) = delete;
-
-    bool insert(int key) {
-        bool added = false;
-        root = insertNode(root, key, added);
-        if (added) count++;
-        return added;
+    CaseHashTable() : itemCount(0) {
+        for (int i = 0; i < HASH_BUCKET_COUNT; i++) buckets[i] = NULL;
     }
 
-    bool remove(int key) {
+    ~CaseHashTable() {
+        for (int i = 0; i < HASH_BUCKET_COUNT; i++) {
+            Node* current = buckets[i];
+            while (current != NULL) {
+                Node* next = current->next;
+                delete current->value;
+                delete current;
+                current = next;
+            }
+        }
+    }
+
+    bool insert(Case* record) {
+        if (find(record->id) != NULL) return false;
+        int bucket = bucketFor(record->id);
+        buckets[bucket] = new Node(record->id, record, buckets[bucket]);
+        itemCount++;
+        return true;
+    }
+
+    Case* find(int id) const {
+        Node* current = buckets[bucketFor(id)];
+        while (current != NULL) {
+            if (current->id == id) return current->value;
+            current = current->next;
+        }
+        return NULL;
+    }
+
+    int getAll(Case** output, int maximum) const {
+        int written = 0;
+        for (int i = 0; i < HASH_BUCKET_COUNT && written < maximum; i++) {
+            Node* current = buckets[i];
+            while (current != NULL && written < maximum) {
+                output[written] = current->value;
+                written++;
+                current = current->next;
+            }
+        }
+        return written;
+    }
+
+    int size() const { return itemCount; }
+};
+
+class AmbulanceHashTable {
+private:
+    struct Node {
+        int id;
+        Ambulance* value;
+        Node* next;
+
+        Node(int key, Ambulance* record, Node* following)
+            : id(key), value(record), next(following) {}
+    };
+
+    Node* buckets[HASH_BUCKET_COUNT];
+    int itemCount;
+
+public:
+    AmbulanceHashTable() : itemCount(0) {
+        for (int i = 0; i < HASH_BUCKET_COUNT; i++) buckets[i] = NULL;
+    }
+
+    ~AmbulanceHashTable() {
+        for (int i = 0; i < HASH_BUCKET_COUNT; i++) {
+            Node* current = buckets[i];
+            while (current != NULL) {
+                Node* next = current->next;
+                delete current->value;
+                delete current;
+                current = next;
+            }
+        }
+    }
+
+    bool insert(Ambulance* record) {
+        int bucket = record->id % HASH_BUCKET_COUNT;
+        if (find(record->id) != NULL) return false;
+        buckets[bucket] = new Node(record->id, record, buckets[bucket]);
+        itemCount++;
+        return true;
+    }
+
+    Ambulance* find(int id) const {
+        int bucket = id % HASH_BUCKET_COUNT;
+        if (bucket < 0) bucket += HASH_BUCKET_COUNT;
+        Node* current = buckets[bucket];
+        while (current != NULL) {
+            if (current->id == id) return current->value;
+            current = current->next;
+        }
+        return NULL;
+    }
+
+    int getAll(Ambulance** output, int maximum) const {
+        int written = 0;
+        for (int i = 0; i < HASH_BUCKET_COUNT && written < maximum; i++) {
+            Node* current = buckets[i];
+            while (current != NULL && written < maximum) {
+                output[written++] = current->value;
+                current = current->next;
+            }
+        }
+        return written;
+    }
+
+    int size() const { return itemCount; }
+};
+
+class HospitalHashTable {
+private:
+    struct Node {
+        int id;
+        Hospital* value;
+        Node* next;
+
+        Node(int key, Hospital* record, Node* following)
+            : id(key), value(record), next(following) {}
+    };
+
+    Node* buckets[HASH_BUCKET_COUNT];
+    int itemCount;
+
+public:
+    HospitalHashTable() : itemCount(0) {
+        for (int i = 0; i < HASH_BUCKET_COUNT; i++) buckets[i] = NULL;
+    }
+
+    ~HospitalHashTable() {
+        for (int i = 0; i < HASH_BUCKET_COUNT; i++) {
+            Node* current = buckets[i];
+            while (current != NULL) {
+                Node* next = current->next;
+                delete current->value;
+                delete current;
+                current = next;
+            }
+        }
+    }
+
+    bool insert(Hospital* record) {
+        int bucket = record->id % HASH_BUCKET_COUNT;
+        if (find(record->id) != NULL) return false;
+        buckets[bucket] = new Node(record->id, record, buckets[bucket]);
+        itemCount++;
+        return true;
+    }
+
+    Hospital* find(int id) const {
+        int bucket = id % HASH_BUCKET_COUNT;
+        if (bucket < 0) bucket += HASH_BUCKET_COUNT;
+        Node* current = buckets[bucket];
+        while (current != NULL) {
+            if (current->id == id) return current->value;
+            current = current->next;
+        }
+        return NULL;
+    }
+
+    int getAll(Hospital** output, int maximum) const {
+        int written = 0;
+        for (int i = 0; i < HASH_BUCKET_COUNT && written < maximum; i++) {
+            Node* current = buckets[i];
+            while (current != NULL && written < maximum) {
+                output[written++] = current->value;
+                current = current->next;
+            }
+        }
+        return written;
+    }
+
+    int size() const { return itemCount; }
+};
+
+// AVL tree stores the IDs of ambulances that are currently free.
+class AmbulanceAVLTree {
+private:
+    struct Node {
+        int id;
+        int height;
+        Node* left;
+        Node* right;
+
+        Node(int value) : id(value), height(1), left(NULL), right(NULL) {}
+    };
+
+    Node* root;
+    int itemCount;
+
+    int height(Node* node) const {
+        if (node == NULL) return 0;
+        return node->height;
+    }
+
+    int larger(int first, int second) const {
+        return first > second ? first : second;
+    }
+
+    void updateHeight(Node* node) {
+        node->height = 1 + larger(height(node->left), height(node->right));
+    }
+
+    int balance(Node* node) const {
+        return height(node->left) - height(node->right);
+    }
+
+    Node* rotateRight(Node* top) {
+        Node* newTop = top->left;
+        top->left = newTop->right;
+        newTop->right = top;
+        updateHeight(top);
+        updateHeight(newTop);
+        return newTop;
+    }
+
+    Node* rotateLeft(Node* top) {
+        Node* newTop = top->right;
+        top->right = newTop->left;
+        newTop->left = top;
+        updateHeight(top);
+        updateHeight(newTop);
+        return newTop;
+    }
+
+    Node* balanceNode(Node* node) {
+        if (node == NULL) return NULL;
+        updateHeight(node);
+        int difference = balance(node);
+
+        if (difference > 1) {
+            if (balance(node->left) < 0) node->left = rotateLeft(node->left);
+            return rotateRight(node);
+        }
+        if (difference < -1) {
+            if (balance(node->right) > 0) node->right = rotateRight(node->right);
+            return rotateLeft(node);
+        }
+        return node;
+    }
+
+    Node* insertNode(Node* node, int id, bool& inserted) {
+        if (node == NULL) {
+            inserted = true;
+            return new Node(id);
+        }
+        if (id < node->id) node->left = insertNode(node->left, id, inserted);
+        else if (id > node->id) node->right = insertNode(node->right, id, inserted);
+        else return node;
+        return balanceNode(node);
+    }
+
+    Node* removeNode(Node* node, int id, bool& removed) {
+        if (node == NULL) return NULL;
+        if (id < node->id) node->left = removeNode(node->left, id, removed);
+        else if (id > node->id) node->right = removeNode(node->right, id, removed);
+        else {
+            removed = true;
+            if (node->left == NULL || node->right == NULL) {
+                Node* child = node->left != NULL ? node->left : node->right;
+                delete node;
+                return child;
+            }
+
+            // Replace a two-child node with the smallest ID from its right side.
+            Node* successor = node->right;
+            while (successor->left != NULL) successor = successor->left;
+            node->id = successor->id;
+            bool successorRemoved = false;
+            node->right = removeNode(node->right, successor->id, successorRemoved);
+        }
+        return balanceNode(node);
+    }
+
+    void destroy(Node* node) {
+        if (node == NULL) return;
+        destroy(node->left);
+        destroy(node->right);
+        delete node;
+    }
+
+    void writeInOrder(Node* node, int* output, int& position) const {
+        if (node == NULL) return;
+        writeInOrder(node->left, output, position);
+        output[position] = node->id;
+        position++;
+        writeInOrder(node->right, output, position);
+    }
+
+public:
+    AmbulanceAVLTree() : root(NULL), itemCount(0) {}
+    ~AmbulanceAVLTree() { destroy(root); }
+
+    bool insert(int id) {
+        bool inserted = false;
+        root = insertNode(root, id, inserted);
+        if (inserted) itemCount++;
+        return inserted;
+    }
+
+    bool remove(int id) {
         bool removed = false;
-        root = removeNode(root, key, removed);
-        if (removed) count--;
+        root = removeNode(root, id, removed);
+        if (removed) itemCount--;
         return removed;
     }
 
-    bool contains(int key) const {
-        Node* n = root;
-        while (n != nullptr) {
-            if (key == n->key) return true;
-            n = (key < n->key) ? n->left : n->right;
+    bool contains(int id) const {
+        Node* current = root;
+        while (current != NULL) {
+            if (current->id == id) return true;
+            current = id < current->id ? current->left : current->right;
         }
         return false;
     }
 
-    // Fills 'out' with all keys in increasing order and returns how many.
-    int getInOrder(int* out) const {
+    int getInOrder(int* output) const {
         int position = 0;
-        walkInOrder(root, out, position);
+        writeInOrder(root, output, position);
         return position;
     }
 
-    int size() const { return count; }
-    bool isEmpty() const { return count == 0; }
-    int getHeight() const { return heightOf(root); }
+    int size() const { return itemCount; }
+    bool isEmpty() const { return itemCount == 0; }
 };
 
-// =====================================================================
-// 6. WEIGHTED GRAPH  - the city map (adjacency lists)
-//    Each place is a vertex, each road is an edge weighted by travel time.
-// =====================================================================
-const int MAX_PLACES = 50;
-const int INFINITE_TIME = 1000000000;
-
-// One entry in Dijkstra's min-heap.
-struct DistNode {
-    int place;
-    int distance;
-    DistNode() : place(0), distance(0) {}
-    DistNode(int p, int d) : place(p), distance(d) {}
-};
-
-inline bool closerFirst(const DistNode& a, const DistNode& b) {
-    return a.distance < b.distance;
-}
-
+// Weighted city graph. Every road is stored twice because roads are two-way.
 class Graph {
 private:
     struct Road {
-        int to;
+        int destination;
         int minutes;
         Road* next;
-        Road(int t, int m, Road* n) : to(t), minutes(m), next(n) {}
+
+        Road(int place, int travelTime, Road* following)
+            : destination(place), minutes(travelTime), next(following) {}
     };
 
-    string names[MAX_PLACES];
-    int xPos[MAX_PLACES];
-    int yPos[MAX_PLACES];
-    Road* roads[MAX_PLACES];      // head of each place's adjacency list
+    string placeNames[MAX_PLACES];
+    int xPositions[MAX_PLACES];
+    int yPositions[MAX_PLACES];
+    Road* roads[MAX_PLACES];
     int placeCount;
 
 public:
     Graph() : placeCount(0) {
-        for (int i = 0; i < MAX_PLACES; i++) roads[i] = nullptr;
+        for (int i = 0; i < MAX_PLACES; i++) roads[i] = NULL;
     }
 
     ~Graph() {
-        for (int i = 0; i < placeCount; i++) {
-            Road* r = roads[i];
-            while (r != nullptr) {
-                Road* next = r->next;
-                delete r;
-                r = next;
+        for (int place = 0; place < placeCount; place++) {
+            Road* current = roads[place];
+            while (current != NULL) {
+                Road* next = current->next;
+                delete current;
+                current = next;
             }
         }
     }
-    Graph(const Graph&) = delete;
-    Graph& operator=(const Graph&) = delete;
 
-    // Returns the new place's number, or -1 if the map is full or the name is taken.
     int addPlace(const string& name, int x, int y) {
-        if (placeCount >= MAX_PLACES || findPlace(name) != -1) return -1;
-        names[placeCount] = name;
-        xPos[placeCount] = x;
-        yPos[placeCount] = y;
-        return placeCount++;
+        if (placeCount >= MAX_PLACES || findPlace(name) >= 0) return -1;
+        placeNames[placeCount] = name;
+        xPositions[placeCount] = x;
+        yPositions[placeCount] = y;
+        placeCount++;
+        return placeCount - 1;
     }
 
-    // Roads work in both directions, so we add two edges.
-    bool addRoad(int a, int b, int minutes) {
-        if (a < 0 || b < 0 || a >= placeCount || b >= placeCount) return false;
-        if (a == b || minutes <= 0) return false;
-        if (getRoadTime(a, b) != -1) return false;           // road already exists
-        roads[a] = new Road(b, minutes, roads[a]);
-        roads[b] = new Road(a, minutes, roads[b]);
+    bool addRoad(int first, int second, int minutes) {
+        if (!isValidPlace(first) || !isValidPlace(second)) return false;
+        if (first == second || minutes <= 0 || getRoadTime(first, second) >= 0) return false;
+        roads[first] = new Road(second, minutes, roads[first]);
+        roads[second] = new Road(first, minutes, roads[second]);
         return true;
     }
 
     int findPlace(const string& name) const {
         for (int i = 0; i < placeCount; i++)
-            if (names[i] == name) return i;
+            if (placeNames[i] == name) return i;
         return -1;
     }
 
-    // Travel time of the direct road a-b, or -1 if there is none.
-    int getRoadTime(int a, int b) const {
-        if (a < 0 || a >= placeCount) return -1;
-        for (Road* r = roads[a]; r != nullptr; r = r->next)
-            if (r->to == b) return r->minutes;
+    int getRoadTime(int first, int second) const {
+        if (!isValidPlace(first) || !isValidPlace(second)) return -1;
+        Road* current = roads[first];
+        while (current != NULL) {
+            if (current->destination == second) return current->minutes;
+            current = current->next;
+        }
         return -1;
     }
 
-    // Lists the neighbours of a place (used for drawing and saving the map).
     int getNeighbours(int place, int* neighbourIds, int* minutes) const {
-        int n = 0;
-        for (Road* r = roads[place]; r != nullptr; r = r->next) {
-            neighbourIds[n] = r->to;
-            minutes[n] = r->minutes;
-            n++;
+        if (!isValidPlace(place)) return 0;
+        int count = 0;
+        Road* current = roads[place];
+        while (current != NULL && count < MAX_PLACES) {
+            neighbourIds[count] = current->destination;
+            minutes[count] = current->minutes;
+            count++;
+            current = current->next;
         }
-        return n;
+        return count;
     }
 
-    bool isValidPlace(int p) const { return p >= 0 && p < placeCount; }
+    bool isValidPlace(int place) const {
+        return place >= 0 && place < placeCount;
+    }
+
     int getPlaceCount() const { return placeCount; }
-    const string& getName(int p) const { return names[p]; }
-    int getX(int p) const { return xPos[p]; }
-    int getY(int p) const { return yPos[p]; }
+    const string& getName(int place) const { return placeNames[place]; }
+    int getX(int place) const { return xPositions[place]; }
+    int getY(int place) const { return yPositions[place]; }
 
-    // Dijkstra from 'source'. Fills dist[] with travel times and previous[]
-    // with the place we came from. Because roads go both ways, one run gives
-    // the distance to every ambulance and every hospital.   O((V+E) log V)
-    void shortestPaths(int source, int* dist, int* previous) const {
+    // Dijkstra repeatedly chooses the nearest unvisited place, then relaxes
+    // the roads from it. The previous array is used later to rebuild the route.
+    void shortestPaths(int source, int* distance, int* previous) const {
+        bool visited[MAX_PLACES];
         for (int i = 0; i < placeCount; i++) {
-            dist[i] = INFINITE_TIME;
+            distance[i] = INFINITE_TIME;
             previous[i] = -1;
+            visited[i] = false;
         }
+        if (!isValidPlace(source)) return;
+        distance[source] = 0;
 
-        Heap<DistNode> toVisit(closerFirst);
-        dist[source] = 0;
-        toVisit.push(DistNode(source, 0));
+        for (int step = 0; step < placeCount; step++) {
+            int nearest = -1;
+            for (int place = 0; place < placeCount; place++) {
+                if (!visited[place] &&
+                    (nearest == -1 || distance[place] < distance[nearest]))
+                    nearest = place;
+            }
+            if (nearest == -1 || distance[nearest] == INFINITE_TIME) break;
+            visited[nearest] = true;
 
-        DistNode current;
-        while (toVisit.pop(current)) {
-            if (current.distance > dist[current.place]) continue;   // old, outdated entry
-            for (Road* r = roads[current.place]; r != nullptr; r = r->next) {
-                int newDistance = current.distance + r->minutes;
-                if (newDistance < dist[r->to]) {
-                    dist[r->to] = newDistance;
-                    previous[r->to] = current.place;
-                    toVisit.push(DistNode(r->to, newDistance));
+            Road* road = roads[nearest];
+            while (road != NULL) {
+                int newDistance = distance[nearest] + road->minutes;
+                if (newDistance < distance[road->destination]) {
+                    distance[road->destination] = newDistance;
+                    previous[road->destination] = nearest;
                 }
+                road = road->next;
             }
         }
     }
 
-    // Builds the route source -> target from the 'previous' array.
-    // Returns the number of places on the route, or 0 if target is unreachable.
     int buildPath(const int* previous, int source, int target, int* path) const {
         if (!isValidPlace(source) || !isValidPlace(target)) return 0;
-
         int backwards[MAX_PLACES];
         int length = 0;
         int current = target;
-        while (current != -1 && length < MAX_PLACES) {
-            backwards[length++] = current;
+
+        while (current >= 0 && length < MAX_PLACES) {
+            backwards[length] = current;
+            length++;
             if (current == source) break;
             current = previous[current];
         }
-        if (backwards[length - 1] != source) return 0;
+        if (length == 0 || backwards[length - 1] != source) return 0;
 
         for (int i = 0; i < length; i++) path[i] = backwards[length - 1 - i];
         return length;
     }
 };
 
-// =====================================================================
-// MERGE SORT  - used to sort cases by severity, waiting time or ID
-//    comesBefore(a, b) is true if a must appear before b.  O(n log n)
-// =====================================================================
-template <typename T>
-void mergeParts(T* data, T* temp, int left, int middle, int right, bool (*comesBefore)(const T&, const T&)) {
-    int i = left, j = middle + 1, k = left;
-    while (i <= middle && j <= right) {
-        if (comesBefore(data[j], data[i])) temp[k++] = data[j++];
-        else temp[k++] = data[i++];            // equal items keep their order (stable)
+bool caseComesBefore(Case* first, Case* second, int sortMode);
+void mergeSortCases(Case** cases, int count, int sortMode);
+
+inline bool caseComesBefore(Case* first, Case* second, int sortMode) {
+    if (sortMode == SORT_BY_SEVERITY && first->severity != second->severity)
+        return first->severity > second->severity;
+    if (sortMode == SORT_BY_WAIT && first->waitedMinutes != second->waitedMinutes)
+        return first->waitedMinutes > second->waitedMinutes;
+    return first->id < second->id;
+}
+
+inline void mergeSortCaseRange(Case** cases, Case** temporary, int first,
+                               int last, int sortMode) {
+    if (first >= last) return;
+    int middle = (first + last) / 2;
+    mergeSortCaseRange(cases, temporary, first, middle, sortMode);
+    mergeSortCaseRange(cases, temporary, middle + 1, last, sortMode);
+
+    int left = first;
+    int right = middle + 1;
+    int output = first;
+    while (left <= middle && right <= last) {
+        if (caseComesBefore(cases[right], cases[left], sortMode))
+            temporary[output++] = cases[right++];
+        else
+            temporary[output++] = cases[left++];
     }
-    while (i <= middle) temp[k++] = data[i++];
-    while (j <= right) temp[k++] = data[j++];
-    for (int x = left; x <= right; x++) data[x] = temp[x];
+    while (left <= middle) temporary[output++] = cases[left++];
+    while (right <= last) temporary[output++] = cases[right++];
+    for (int i = first; i <= last; i++) cases[i] = temporary[i];
 }
 
-template <typename T>
-void mergeSortParts(T* data, T* temp, int left, int right, bool (*comesBefore)(const T&, const T&)) {
-    if (left >= right) return;
-    int middle = (left + right) / 2;
-    mergeSortParts(data, temp, left, middle, comesBefore);
-    mergeSortParts(data, temp, middle + 1, right, comesBefore);
-    mergeParts(data, temp, left, middle, right, comesBefore);
-}
-
-template <typename T>
-void mergeSort(T* data, int n, bool (*comesBefore)(const T&, const T&)) {
-    if (n < 2) return;
-    T* temp = new T[n];
-    mergeSortParts(data, temp, 0, n - 1, comesBefore);
-    delete[] temp;
+inline void mergeSortCases(Case** cases, int count, int sortMode) {
+    if (count < 2) return;
+    Case** temporary = new Case*[count];
+    mergeSortCaseRange(cases, temporary, 0, count - 1, sortMode);
+    delete[] temporary;
 }
